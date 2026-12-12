@@ -23,10 +23,10 @@ const EXTRA_PROGUARD_RULES = `
  * (App-Store friendly, and tighter than NSAllowsArbitraryLoads).
  */
 const config: ExpoConfig = {
-  name: 'SillyTavern Companion',
+  name: 'SillyTavern Companion Private',
   slug: 'sillytavern-companion',
   scheme: 'stcompanion',
-  version: '0.17.1',
+  version: '0.17.4',
   orientation: 'portrait',
   userInterfaceStyle: 'dark',
   // New Architecture is the default (and only) arch on SDK 56 / RN 0.85, so an explicit
@@ -45,8 +45,8 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: 'de.tiretask.stcompanion',
-    versionCode: 19,
+    package: 'de.tiretask.stcompanion.privateclient',
+    versionCode: 22,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       monochromeImage: './assets/adaptive-icon-monochrome.png',
@@ -100,6 +100,7 @@ const config: ExpoConfig = {
           // 32-bit-only phones are ~2014-era; re-add 'armeabi-v7a' here if needed (~+13 MB).
           // Emulator debug builds: gradlew ... "-PreactNativeArchitectures=x86_64"
           buildArchs: ['arm64-v8a'],
+          useLegacyPackaging: true,
           enableMinifyInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
           extraProguardRules: EXTRA_PROGUARD_RULES,

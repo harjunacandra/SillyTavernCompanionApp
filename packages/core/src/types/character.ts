@@ -51,6 +51,10 @@ export interface StCharacter {
   avatar: string;
   /** Current/most-recent chat file name for this character (no .jsonl extension). */
   chat?: string;
+  /** File ctime (ms) of the character card - changes whenever the card file is replaced. */
+  date_added?: number;
+  /** Total string length of the card data, another cheap card-content version marker. */
+  data_size?: number;
   create_date?: string;
   /** Timestamp (ms) of the most recent chat activity; 0 if never chatted. */
   date_last_chat?: number;

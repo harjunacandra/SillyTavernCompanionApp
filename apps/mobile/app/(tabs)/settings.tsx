@@ -86,6 +86,7 @@ export default function SettingsScreen() {
     connect(
       { baseUrl: srv.baseUrl, ip: srv.ip, port: srv.port, version: instance?.version ?? '', source: 'manual' },
       creds,
+      srv.authMode,
     );
     void queryClient.invalidateQueries();
   };

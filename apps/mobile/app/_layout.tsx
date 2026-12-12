@@ -1,6 +1,7 @@
 import '../global.css';
 import '@/i18n';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -13,6 +14,7 @@ import {
 } from '@expo-google-fonts/inter';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
+import { focusManager } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
@@ -27,6 +29,13 @@ import { useUpdates } from '@/stores/updateStore';
 import { colors } from '@/theme/tokens';
 
 const persister = createAsyncStoragePersister({ storage: fileStorage, throttleTime: 1000 });
+
+// React Query has no DOM focus event on native - map "window focus" to the app lifecycle so
+// `refetchOnWindowFocus` works when the user returns from another app.
+focusManager.setEventListener((handleFocus) => {
+  const subscription = AppState.addEventListener('change', (state) => handleFocus(state === 'active'));
+  return () => subscription.remove();
+});
 
 // Keep the splash up until the Inter font is ready, so the first paint is on-brand.
 void SplashScreen.preventAutoHideAsync().catch(() => {});

@@ -114,7 +114,12 @@ export default function CharacterScreen() {
   const baseUrl = useConnection((s) => s.instance?.baseUrl);
   const character = charQuery.data;
   const creator = character?.data?.creator?.trim();
-  const fullImageUri = baseUrl ? `${baseUrl}/thumbnail?type=avatar&file=${encodeURIComponent(avatarUrl)}` : undefined;
+  // Cache-buster derived from the card file itself: the thumbnail URL is otherwise stable, so
+  // both the image cache and any proxy/CDN keep serving the pre-edit portrait forever.
+  const avatarVersion = character?.date_added || character?.data_size;
+  const fullImageUri = baseUrl
+    ? `${baseUrl}/thumbnail?type=avatar&file=${encodeURIComponent(avatarUrl)}${avatarVersion ? `&v=${encodeURIComponent(String(avatarVersion))}` : ''}`
+    : undefined;
   const [chatMenu, setChatMenu] = useState<ChatTarget | null>(null);
   const [showImage, setShowImage] = useState(false);
   // Spoiler gate: definitions stay hidden per visit (never persisted), like ST's spoiler-free mode.
@@ -161,7 +166,7 @@ export default function CharacterScreen() {
         {character ? (
           <View className="mb-5 items-center">
             <Pressable onPress={() => setShowImage(true)} className="active:opacity-80">
-              <Avatar avatar={avatarUrl} name={character.name} size={128} ring />
+              <Avatar avatar={avatarUrl} name={character.name} size={128} ring cacheKey={avatarVersion} />
             </Pressable>
             <AppText variant="h1" style={{ marginTop: 14, textAlign: 'center' }}>
               {character.name}

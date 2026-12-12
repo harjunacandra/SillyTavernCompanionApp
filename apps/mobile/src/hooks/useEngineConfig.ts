@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   applyBackendOverride,
@@ -34,6 +34,7 @@ export function withBackendOverride(config: EngineConfig, override: StoredBacken
  */
 export function useEngineConfig(charName: string): {
   engine: EngineConfig | null;
+  refreshEngine: () => Promise<EngineConfig | null>;
   isLoading: boolean;
   error: unknown;
 } {
@@ -42,14 +43,14 @@ export function useEngineConfig(charName: string): {
   const backendOverride = useProfiles((s) => s.backendOverride);
   const activePersonaAvatar = useProfiles((s) => s.activePersonaAvatar);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['settings', client?.baseUrl],
     queryFn: () => getSettings(client!),
     enabled: !!client,
     staleTime: 5 * 60_000,
   });
 
-  const engine = useMemo<EngineConfig | null>(() => {
+  const buildEngine = useCallback((data: Record<string, unknown> | undefined): EngineConfig | null => {
     if (!data) return null;
     const parsed = parseStSettings(data);
     if (!parsed) return null;
@@ -92,7 +93,14 @@ export function useEngineConfig(charName: string): {
     config = withBackendOverride(config, backendOverride);
 
     return config;
-  }, [data, charName, activeProfileId, backendOverride, activePersonaAvatar]);
+  }, [charName, activeProfileId, backendOverride, activePersonaAvatar]);
 
-  return { engine, isLoading, error };
+  const engine = useMemo(() => buildEngine(data), [buildEngine, data]);
+  const refreshEngine = useCallback(async () => {
+    if (!client) return null;
+    const updated = await refetch({ throwOnError: true });
+    return buildEngine(updated.data);
+  }, [client, refetch, buildEngine]);
+
+  return { engine, refreshEngine, isLoading, error };
 }

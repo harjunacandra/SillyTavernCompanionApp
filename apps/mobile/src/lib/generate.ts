@@ -314,7 +314,7 @@ export async function* streamGeneration(
   const source = engine.oai.chat_completion_source;
   let text = '';
   let reasoning = '';
-  for await (const evt of openSseStream({ url, headers, body, ...(opts.signal ? { signal: opts.signal } : {}) })) {
+  for await (const evt of openSseStream({ url, headers: await client.authHeaders(), body, ...(opts.signal ? { signal: opts.signal } : {}) })) {
     if (isChat) {
       const delta = parseChatCompletionData(evt.data, source);
       if (!delta) continue;

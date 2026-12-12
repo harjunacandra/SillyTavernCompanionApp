@@ -128,6 +128,7 @@
     "regenerate": "Neu generieren",
     "stopReading": "Stopp",
     "thinking": "Denkt",
+    "generatingInBackground": "Antwort wird generiert…",
     "unhide": "Wieder einblenden",
     "unsavedMessage": "Aus einer früheren Sitzung gibt es ungespeicherte Änderungen. Wiederherstellen?",
     "unsavedTitle": "Ungespeicherte Änderungen"
@@ -376,10 +377,10 @@
     "findDescription": "Suche im WLAN nach einer laufenden Instanz. Dein Handy muss im selben Netz wie der PC sein.",
     "findTitle": "SillyTavern finden",
     "ipAddress": "IP-Adresse",
-    "manualDescription": "IP-Adresse und Port deiner SillyTavern-Instanz eingeben.",
-    "manualPair": "Manuell per IP koppeln",
+    "manualDescription": "Gib die HTTPS-Adresse deiner SillyTavern-Instanz und bei Bedarf deine Kontodaten ein.",
+    "manualPair": "Manuell koppeln",
     "manualTitle": "Manuell koppeln",
-    "noInstanceFound": "Keine Instanz gefunden. Manuell per IP koppeln.",
+    "noInstanceFound": "Keine Instanz gefunden. Manuell koppeln.",
     "noLocalIp": "Keine lokale IP-Adresse - bist du mit dem WLAN verbunden?",
     "notReachable": "Keine SillyTavern-Instanz unter dieser Adresse erreichbar.",
     "password": "Passwort (optional)",
@@ -389,7 +390,7 @@
     "scanning": "Netzwerk wird gescannt…",
     "scanningButton": "Scanne…",
     "tagline": "Deine Charaktere, für unterwegs.",
-    "username": "Benutzername (optional, bei Basic-Auth)"
+    "username": "SillyTavern-Benutzername (optional)"
   },
   "personas": {
     "changePicture": "Bild ändern",

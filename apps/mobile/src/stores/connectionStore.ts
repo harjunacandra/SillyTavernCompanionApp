@@ -7,7 +7,7 @@ import { rememberStHint } from '@/lib/discoveryHints';
 interface ConnectionState {
   instance: DiscoveredInstance | null;
   client: StClient | null;
-  connect: (instance: DiscoveredInstance, basicAuth?: BasicAuthCredentials) => void;
+  connect: (instance: DiscoveredInstance, credentials?: BasicAuthCredentials, authMode?: 'basic' | 'session', client?: StClient) => void;
   disconnect: () => void;
 }
 
@@ -16,16 +16,16 @@ interface ConnectionState {
 export const useConnection = create<ConnectionState>((set) => ({
   instance: null,
   client: null,
-  connect: (instance, basicAuth) => {
+  connect: (instance, credentials, authMode = 'basic', client) => {
     rememberBaseUrl(instance.baseUrl);
     // Persist this host as the last-known-good ST so future discovery probes it first.
-    void rememberStHint(instance.ip, instance.port);
+    if (instance.baseUrl.startsWith('http://')) void rememberStHint(instance.ip, instance.port);
     set({
       instance,
-      client: new StClient({
+      client: client ?? new StClient({
         baseUrl: instance.baseUrl,
         fetchImpl: fetchLike,
-        ...(basicAuth ? { basicAuth } : {}),
+        ...(credentials ? authMode === 'session' ? { sessionAuth: credentials } : { basicAuth: credentials } : {}),
       }),
     });
   },

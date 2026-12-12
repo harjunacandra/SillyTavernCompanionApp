@@ -1,5 +1,5 @@
 import { CookieJar } from './cookies';
-import type { FetchLike } from '../net/http';
+import type { FetchInitLike, FetchLike } from '../net/http';
 
 export interface BasicAuthCredentials {
   username: string;
@@ -10,6 +10,7 @@ export interface StClientOptions {
   baseUrl: string;
   fetchImpl: FetchLike;
   basicAuth?: BasicAuthCredentials;
+  sessionAuth?: BasicAuthCredentials;
   /** Base64 encoder override (defaults to global btoa / Node Buffer). */
   base64?: (input: string) => string;
 }
@@ -43,10 +44,17 @@ export class StClient {
   private readonly cookies = new CookieJar();
   private readonly authHeader: string | undefined;
   private csrfToken: string | undefined;
+  private readonly sessionAuth: BasicAuthCredentials | undefined;
+  private sessionReady = false;
+  private sessionLogin: Promise<void> | undefined;
 
   constructor(options: StClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.fetchImpl = options.fetchImpl;
+    this.sessionAuth = options.sessionAuth;
+    if (this.sessionAuth && new URL(this.baseUrl).protocol !== 'https:') {
+      throw new Error('SillyTavern account login requires an HTTPS URL.');
+    }
     if (options.basicAuth) {
       const encode = options.base64 ?? defaultBase64;
       this.authHeader = `Basic ${encode(`${options.basicAuth.username}:${options.basicAuth.password}`)}`;
@@ -57,10 +65,46 @@ export class StClient {
     return `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
   }
 
+  private request(path: string, init: FetchInitLike) {
+    return this.fetchImpl(this.url(path), this.sessionAuth ? { ...init, redirect: 'error' } : init);
+  }
+
+  private async ensureSession(): Promise<void> {
+    const account = this.sessionAuth;
+    if (!account || this.sessionReady) return;
+    if (!this.sessionLogin) {
+      this.sessionLogin = (async () => {
+        const csrf = await this.ensureCsrf(true);
+        const response = await this.request('/api/users/login', {
+          method: 'POST',
+          headers: { ...this.baseHeaders(), 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ handle: account.username, password: account.password }),
+        });
+        this.cookies.ingestFromHeaders(response.headers);
+        const body = await response.json().catch(() => null) as { handle?: string } | null;
+        if (!response.ok || body?.handle !== account.username) {
+          throw new Error(response.status === 403 ? 'SillyTavern rejected the login. Check the username and password.' : 'SillyTavern account login failed.');
+        }
+        this.sessionReady = true;
+      })().finally(() => { this.sessionLogin = undefined; });
+    }
+    await this.sessionLogin;
+  }
+
+  // A 403 on a session-protected request can indicate an expired session or CSRF token.
+  private async recoverAuthentication(): Promise<void> {
+    if (this.sessionAuth) {
+      this.sessionReady = false;
+      await this.ensureSession();
+    } else {
+      await this.ensureCsrf(true);
+    }
+  }
+
   /** Fetch (and cache) the CSRF token. Pass `force` to refresh after a 403. */
   async ensureCsrf(force = false): Promise<string> {
     if (this.csrfToken && !force) return this.csrfToken;
-    const res = await this.fetchImpl(this.url('/csrf-token'), {
+    const res = await this.request('/csrf-token', {
       method: 'GET',
       headers: this.baseHeaders(),
     });
@@ -75,6 +119,7 @@ export class StClient {
 
   /** Headers for an authenticated POST (Content-Type + CSRF + Cookie + optional Basic Auth). */
   async authHeaders(): Promise<Record<string, string>> {
+    await this.ensureSession();
     const token = await this.ensureCsrf();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -85,8 +130,15 @@ export class StClient {
   }
 
   async get<T = unknown>(path: string): Promise<StResponse<T>> {
-    const res = await this.fetchImpl(this.url(path), { method: 'GET', headers: this.baseHeaders() });
+    await this.ensureSession();
+    const fetchData = () => this.request(path, { method: 'GET', headers: this.baseHeaders() });
+    let res = await fetchData();
     this.cookies.ingestFromHeaders(res.headers);
+    if (res.status === 403 && this.sessionAuth) {
+      await this.recoverAuthentication();
+      res = await fetchData();
+      this.cookies.ingestFromHeaders(res.headers);
+    }
     return this.toResponse<T>(res);
   }
 
@@ -106,11 +158,11 @@ export class StClient {
   private async postFormOnce<T>(path: string, form: object, allowRetry: boolean): Promise<StResponse<T>> {
     const headers = await this.authHeaders();
     delete headers['Content-Type'];
-    const res = await this.fetchImpl(this.url(path), { method: 'POST', headers, body: form });
+    const res = await this.request(path, { method: 'POST', headers, body: form });
     this.cookies.ingestFromHeaders(res.headers);
 
     if (res.status === 403 && allowRetry) {
-      await this.ensureCsrf(true);
+      await this.recoverAuthentication();
       return this.postFormOnce<T>(path, form, false);
     }
     return this.toResponse<T>(res);
@@ -123,7 +175,7 @@ export class StClient {
     init?: StRequestInit,
   ): Promise<StResponse<T>> {
     const headers = await this.authHeaders();
-    const res = await this.fetchImpl(this.url(path), {
+    const res = await this.request(path, {
       method: 'POST',
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -132,7 +184,7 @@ export class StClient {
     this.cookies.ingestFromHeaders(res.headers);
 
     if (res.status === 403 && allowRetry) {
-      await this.ensureCsrf(true);
+      await this.recoverAuthentication();
       return this.postOnce<T>(path, body, false, init);
     }
     return this.toResponse<T>(res);

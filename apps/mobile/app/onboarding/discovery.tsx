@@ -11,6 +11,7 @@ import Animated, {
 import type { DiscoveredInstance } from '@st/core';
 import { discoverInstances } from '@/lib/discovery';
 import { useConnection } from '@/stores/connectionStore';
+import { useServers, type SavedServer } from '@/stores/serversStore';
 import { Screen, AppText, Button, ListRow, Badge } from '@/components/ui';
 import { Icon } from '@/theme/icons';
 import { colors } from '@/theme/tokens';
@@ -59,6 +60,8 @@ export default function DiscoveryScreen() {
   const { t } = useTranslation();
   const bottomInset = useBottomInset(16);
   const connect = useConnection((s) => s.connect);
+  const savedServers = useServers((s) => s.servers);
+  const getCreds = useServers((s) => s.getCreds);
   const [scanning, setScanning] = useState(false);
   const [found, setFound] = useState<DiscoveredInstance[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +103,19 @@ export default function DiscoveryScreen() {
     router.replace('/(tabs)/chats');
   };
 
+  const onSavedServer = async (server: SavedServer) => {
+    const credentials = server.hasAuth ? await getCreds(server.id) : undefined;
+    if (server.hasAuth && !credentials) {
+      router.push('/onboarding/manual');
+      return;
+    }
+    const instance: DiscoveredInstance = {
+      baseUrl: server.baseUrl, ip: server.ip, port: server.port, source: 'manual',
+    };
+    connect(instance, credentials, server.authMode);
+    router.replace('/(tabs)/chats');
+  };
+
   return (
     <Screen edges={['top']} className="px-5">
       <Stack.Screen options={{ headerShown: false }} />
@@ -117,7 +133,16 @@ export default function DiscoveryScreen() {
       </View>
 
       <ScrollView className="flex-1" contentContainerStyle={{ gap: 12, paddingVertical: 8 }}>
-        {found.map((instance) => (
+        {savedServers.map((server) => (
+          <ListRow
+            key={server.id}
+            title={server.label}
+            subtitle={server.baseUrl}
+            chevron
+            onPress={() => void onSavedServer(server)}
+          />
+        ))}
+        {found.filter((instance) => !savedServers.some((server) => server.id === instance.baseUrl)).map((instance) => (
           <ListRow
             key={instance.baseUrl}
             leading={
@@ -141,7 +166,7 @@ export default function DiscoveryScreen() {
           </AppText>
         ) : null}
 
-        {!scanning && found.length === 0 && !error ? (
+        {!scanning && found.length === 0 && savedServers.length === 0 && !error ? (
           <View className="items-center py-8">
             <Icon name="wifi" size={26} color={colors.textSubtle} />
             <AppText variant="body" color="muted" style={{ marginTop: 10, textAlign: 'center' }}>

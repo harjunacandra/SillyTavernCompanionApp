@@ -23,7 +23,12 @@ const CharacterCard = memo(function CharacterCard({ character }: { character: St
       className="px-3.5 py-3"
     >
       <View className="flex-row gap-3">
-        <Avatar avatar={character.avatar} name={character.name} size={56} />
+        <Avatar
+          avatar={character.avatar}
+          name={character.name}
+          size={56}
+          cacheKey={character.date_added || character.data_size}
+        />
         <View className="flex-1">
           <AppText variant="title" numberOfLines={1}>
             {character.name}

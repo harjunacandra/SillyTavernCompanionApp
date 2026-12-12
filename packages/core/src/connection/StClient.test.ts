@@ -90,6 +90,50 @@ describe('StClient', () => {
     expect(plainCall?.init?.signal).toBeUndefined();
   });
 
+  it('logs into the HTTPS session once for concurrent calls and renews it after expiration', async () => {
+    let logins = 0;
+    let expire = false;
+    const fetchImpl: FetchLike = async (url, init) => {
+      if (url.endsWith('/csrf-token')) {
+        return makeResponse({ body: { token: 'csrf' }, setCookie: 'sid=guest' });
+      }
+      if (url.endsWith('/api/users/login')) {
+        expect(init?.redirect).toBe('error');
+        expect(init?.headers?.['Cookie']).toBe('sid=guest');
+        expect(init?.headers?.['X-CSRF-Token']).toBe('csrf');
+        expect(init?.headers?.Authorization).toBeUndefined();
+        expect(init?.body).toBe(JSON.stringify({ handle: 'demo', password: 'test-password' }));
+        logins += 1;
+        return makeResponse({ body: { handle: 'demo' }, setCookie: `sid=user${logins}` });
+      }
+      expect(init?.headers?.Cookie).toBe(`sid=user${logins}`);
+      if (expire) {
+        expire = false;
+        return makeResponse({ status: 403 });
+      }
+      return makeResponse({ body: { ok: true } });
+    };
+    const client = new StClient({
+      baseUrl: 'https://host.example',
+      fetchImpl,
+      sessionAuth: { username: 'demo', password: 'test-password' },
+    });
+    const results = await Promise.all([client.get('/version'), client.post('/api/settings/get', {})]);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(logins).toBe(1);
+    expire = true;
+    expect((await client.get('/version')).ok).toBe(true);
+    expect(logins).toBe(2);
+  });
+
+  it('refuses to send a session password over HTTP', () => {
+    expect(() => new StClient({
+      baseUrl: 'http://host:8000',
+      fetchImpl: async () => { throw new Error('Unexpected HTTP request'); },
+      sessionAuth: { username: 'demo', password: 'test-password' },
+    })).toThrow(/HTTPS/);
+  });
+
   it('attaches HTTP Basic Auth to every request', async () => {
     const calls: Recorded[] = [];
     const fetchImpl: FetchLike = async (url, init) => {

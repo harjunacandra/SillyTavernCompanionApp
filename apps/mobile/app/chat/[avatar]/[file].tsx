@@ -55,6 +55,7 @@ import { ensureIds, makeAssistantMessage, makeUserMessage, nowSendDate } from '@
 import { clearChatDraft, readChatDraft, writeChatDraft } from '@/lib/persist';
 import { chunkForSpeech, plainForSpeech } from '@/lib/tts';
 import { showTtsNotification, hideTtsNotification } from '@/lib/ttsNotification';
+import { startGenerationService, stopGenerationService } from '../../../modules/generation-service';
 import { RichText } from '@/components/RichText';
 import { ReadAloudBar } from '@/components/ReadAloudBar';
 import { StreamingBubbleContent, ReasoningBlock } from '@/components/StreamingText';
@@ -126,7 +127,8 @@ export default function ChatScreen() {
     enabled: !!client,
   });
   const character = charQuery.data;
-  const { engine } = useEngineConfig(character?.name ?? '');
+  const avatarVersion = character?.date_added || character?.data_size;
+  const { engine, refreshEngine } = useEngineConfig(character?.name ?? '');
   const backend = useBackendStatus(engine);
   const lorebook = useLorebook(character);
   const { personas, activePersonaAvatar, setActivePersona } = useConnectionProfiles();
@@ -265,16 +267,20 @@ export default function ChatScreen() {
     };
   }, []);
 
-  // Keep the screen awake for the whole generation window (prompt build + token streaming):
-  // the display timing out lets Android pause the app and abort the SSE stream mid-reply.
-  // `streaming` flips true before the prompt is built, so the lock covers the full request.
+  // Keep the screen awake and the process foreground-importance for the whole generation
+  // window (prompt build + token streaming). Display timeout and the cached-app freezer both
+  // stop the JS stream reader, which cuts the reply off mid-stream; keep-awake covers the
+  // first, the foreground service the second. `streaming` flips true before the prompt is
+  // built, so both cover the full request.
   useEffect(() => {
     if (!streaming) return;
     void activateKeepAwakeAsync('generation').catch(() => {});
+    startGenerationService(t('chat.generatingInBackground'));
     return () => {
+      stopGenerationService();
       void deactivateKeepAwake('generation').catch(() => {});
     };
-  }, [streaming]);
+  }, [streaming, t]);
 
   const scrollToEnd = useCallback(() => {
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
@@ -373,7 +379,9 @@ export default function ChatScreen() {
       let gotText = false;
       let userErrorMessage: string | null = null;
       try {
-        for await (const acc of streamGeneration(client, engine, character, contextMsgs, {
+        const currentEngine = await refreshEngine();
+        if (!currentEngine || ac.signal.aborted) return;
+        for await (const acc of streamGeneration(client, currentEngine, character, contextMsgs, {
           type: mode === 'new' ? 'normal' : mode,
           signal: ac.signal,
           ...(effectiveLorebook ? { lorebook: effectiveLorebook } : {}),
@@ -440,7 +448,7 @@ export default function ChatScreen() {
         }
       }
     },
-    [client, engine, character, persist, scrollToEnd, buildEffectiveLorebook, authorsNoteFor, header, smoothStreaming, reducedMotion, t],
+    [client, engine, character, persist, scrollToEnd, buildEffectiveLorebook, authorsNoteFor, header, smoothStreaming, reducedMotion, refreshEngine, t],
   );
 
   const send = useCallback(async () => {
@@ -531,7 +539,9 @@ export default function ChatScreen() {
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      for await (const acc of streamGeneration(client, engine, character, messages, {
+      const currentEngine = await refreshEngine();
+      if (!currentEngine || ac.signal.aborted) return;
+      for await (const acc of streamGeneration(client, currentEngine, character, messages, {
         isImpersonate: true,
         signal: ac.signal,
         ...(effectiveLorebook ? { lorebook: effectiveLorebook } : {}),
@@ -559,7 +569,7 @@ export default function ChatScreen() {
       abortRef.current = null;
       setStreaming(false);
     }
-  }, [streaming, client, engine, character, messages, buildEffectiveLorebook, authorsNoteFor, header, t]);
+  }, [streaming, client, engine, character, messages, buildEffectiveLorebook, authorsNoteFor, header, refreshEngine, t]);
 
   // Persist a header change (e.g. Author's Note) back to the server.
   const saveHeader = useCallback(
@@ -814,7 +824,7 @@ export default function ChatScreen() {
           onPress={() => router.push({ pathname: '/character/[avatar]', params: { avatar: avatarUrl } })}
           className="flex-1 flex-row items-center gap-2.5 active:opacity-70"
         >
-          <Avatar avatar={avatarUrl} name={character?.name ?? '?'} size={38} />
+          <Avatar avatar={avatarUrl} name={character?.name ?? '?'} size={38} cacheKey={avatarVersion} />
           <View className="flex-1">
             <AppText variant="h2" numberOfLines={1}>
               {character?.name ?? 'Chat'}
@@ -876,6 +886,7 @@ export default function ChatScreen() {
             <Bubble
               message={item}
               charAvatar={avatarUrl}
+              charAvatarVersion={avatarVersion}
               plain={streaming && isLast}
               externalMedia={externalMedia}
               index={index}
@@ -1207,6 +1218,7 @@ function shortTime(d: string | number | undefined): string {
 const Bubble = memo(function Bubble({
   message,
   charAvatar,
+  charAvatarVersion,
   plain,
   externalMedia,
   index,
@@ -1214,6 +1226,8 @@ const Bubble = memo(function Bubble({
 }: {
   message: StChatMessage;
   charAvatar?: string;
+  /** Character-card version for the avatar URL cache-buster. */
+  charAvatarVersion?: number | string;
   /** True for the actively-streaming bubble: content comes from `streamingSession`, not `message`. */
   plain?: boolean;
   /** ST's external media rule for this character: show or drop markdown images. */
@@ -1264,7 +1278,7 @@ const Bubble = memo(function Bubble({
 
   return (
     <View className="mb-3 max-w-[92%] flex-row gap-2 self-start">
-      {charAvatar ? <Avatar avatar={charAvatar} name={message.name} size={30} /> : null}
+      {charAvatar ? <Avatar avatar={charAvatar} name={message.name} size={30} cacheKey={charAvatarVersion} /> : null}
       <View className="flex-1">
         <AppText variant="label" color="muted" numberOfLines={1} style={{ marginLeft: 4, marginBottom: 3 }}>
           {message.name}

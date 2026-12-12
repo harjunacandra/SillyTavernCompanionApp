@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { router, Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { probeInstance, type DiscoveredInstance } from '@st/core';
+import { fingerprintVersion, StClient, type DiscoveredInstance } from '@st/core';
 import { fetchLike } from '@/lib/expoFetch';
 import { useConnection } from '@/stores/connectionStore';
 import { useServers } from '@/stores/serversStore';
@@ -15,8 +15,7 @@ export default function ManualScreen() {
   const { t } = useTranslation();
   const connect = useConnection((s) => s.connect);
   const upsertServer = useServers((s) => s.upsert);
-  const [host, setHost] = useState('192.168.178.');
-  const [port, setPort] = useState('8000');
+  const [host, setHost] = useState('');
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,31 +25,30 @@ export default function ManualScreen() {
     setBusy(true);
     setError(null);
     try {
-      const ip = host.trim();
-      const portN = Number(port) || 8000;
-      const hasAuth = !!user.trim();
-      const basicAuth = hasAuth ? { username: user.trim(), password: pass } : undefined;
-
-      let instance: DiscoveredInstance | null;
-      if (hasAuth) {
-        // Basic-Auth instances 401 the unauthenticated probe - connect directly; first call validates.
-        instance = { baseUrl: `http://${ip}:${portN}`, ip, port: portN, version: '', source: 'manual' };
-      } else {
-        instance = await probeInstance(ip, portN, { fetchImpl: fetchLike, timeoutMs: 2500 });
-        if (!instance) {
-          setError(t('onboarding.notReachable'));
-          haptics.error();
-          return;
-        }
-        instance = { ...instance, source: 'manual' };
+      const input = host.trim();
+      if (!input) throw new Error('Enter your SillyTavern server URL.');
+      const url = new URL(input.includes('://') ? input : `https://${input}`);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        throw new Error('Enter an HTTP or HTTPS server URL without credentials, query, or fragment.');
       }
-
-      const baseUrl = instance.baseUrl;
+      const credentials = user.trim() ? { username: user.trim(), password: pass } : undefined;
+      if (credentials && url.protocol !== 'https:') {
+        throw new Error('Use an HTTPS server URL to sign in with your SillyTavern account.');
+      }
+      if (!!credentials !== !!pass) throw new Error('Enter both the username and password.');
+      const baseUrl = url.href.replace(/\/+$/, '');
+      const ip = url.hostname;
+      const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+      const instance: DiscoveredInstance = { baseUrl, ip, port, version: '', source: 'manual' };
+      const client = new StClient({ baseUrl, fetchImpl: fetchLike, sessionAuth: credentials });
+      const version = await client.get('/version');
+      if (!version.ok) throw new Error('Check the server URL and enter your SillyTavern account.');
+      if (!fingerprintVersion(version.data).isSillyTavern) throw new Error('The URL did not identify a SillyTavern server.');
       await upsertServer(
-        { id: baseUrl, label: `${ip}:${portN}`, baseUrl, ip, port: portN, hasAuth },
-        basicAuth ? { user: basicAuth.username, pass: basicAuth.password } : undefined,
+        { id: baseUrl, label: url.host, baseUrl, ip, port, hasAuth: !!credentials, authMode: 'session' },
+        credentials ? { user: credentials.username, pass: credentials.password } : undefined,
       );
-      connect(instance, basicAuth);
+      connect(instance, credentials, 'session', client);
       haptics.success();
       router.replace('/(tabs)/chats');
     } catch (e) {
@@ -74,23 +72,18 @@ export default function ManualScreen() {
         </AppText>
 
         <Field
-          label={t('onboarding.ipAddress')}
+          label="SillyTavern server URL"
+          accessibilityLabel="SillyTavern server URL"
           value={host}
           onChangeText={setHost}
           autoCapitalize="none"
           autoCorrect={false}
-          keyboardType="numbers-and-punctuation"
-          placeholder="192.168.178.23"
-        />
-        <Field
-          label={t('onboarding.port')}
-          value={port}
-          onChangeText={setPort}
-          keyboardType="number-pad"
-          placeholder="8000"
+          keyboardType="url"
+          placeholder="https://sillytavern.example.com"
         />
         <Field
           label={t('onboarding.username')}
+          accessibilityLabel={t('onboarding.username')}
           value={user}
           onChangeText={setUser}
           autoCapitalize="none"
@@ -100,6 +93,7 @@ export default function ManualScreen() {
         />
         <Field
           label={t('onboarding.password')}
+          accessibilityLabel={t('onboarding.password')}
           value={pass}
           onChangeText={setPass}
           password

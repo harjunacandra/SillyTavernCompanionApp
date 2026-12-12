@@ -47,6 +47,8 @@ function releaseVersion(release: GithubRelease): string {
 
 /** Returns update info when the newest GitHub release (incl. pre-releases) beats the running app. */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  // Upstream APKs use a different Android application ID and signing key.
+  if (Constants.expoConfig?.android?.package === 'de.tiretask.stcompanion.privateclient') return null;
   const current = Constants.expoConfig?.version;
   if (!current) return null;
   const res = await fetch(RELEASES_API, {

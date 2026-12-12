@@ -14,6 +14,7 @@ export interface SavedServer {
   ip: string;
   port: number;
   hasAuth: boolean;
+  authMode?: 'basic' | 'session';
 }
 
 const KEY_LIST = 'servers.list';
@@ -49,14 +50,14 @@ export const useServers = create<ServersState>((set, get) => ({
   },
   upsert: async (server, creds) => {
     const list = [...get().servers.filter((s) => s.id !== server.id), server];
-    set({ servers: list });
-    persistList(list);
     if (creds) {
       await Promise.all([
-        secrets.set(credUserKey(server.id), creds.user).catch(() => {}),
-        secrets.set(credPassKey(server.id), creds.pass).catch(() => {}),
+        secrets.set(credUserKey(server.id), creds.user),
+        secrets.set(credPassKey(server.id), creds.pass),
       ]);
     }
+    await secrets.set(KEY_LIST, JSON.stringify(list));
+    set({ servers: list });
   },
   remove: async (id) => {
     const list = get().servers.filter((s) => s.id !== id);

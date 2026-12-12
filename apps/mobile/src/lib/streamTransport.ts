@@ -21,6 +21,7 @@ export class SseHttpError extends Error {
 export async function* openSseStream(req: GenerateStreamRequest): AsyncGenerator<SseEvent, void, void> {
   const res = await expoFetch(req.url, {
     method: 'POST',
+    redirect: 'error',
     headers: req.headers,
     body: JSON.stringify(req.body),
     signal: req.signal,

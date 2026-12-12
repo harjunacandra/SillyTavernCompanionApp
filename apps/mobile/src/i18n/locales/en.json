@@ -128,6 +128,7 @@
     "regenerate": "Regenerate",
     "stopReading": "Stop",
     "thinking": "Thinking",
+    "generatingInBackground": "Generating reply…",
     "unhide": "Show again",
     "unsavedMessage": "There are unsaved changes from an earlier session. Restore them?",
     "unsavedTitle": "Unsaved changes"
@@ -376,10 +377,10 @@
     "findDescription": "Search the Wi-Fi network for a running instance. Your phone must be on the same network as the PC.",
     "findTitle": "Find SillyTavern",
     "ipAddress": "IP address",
-    "manualDescription": "Enter the IP address and port of your SillyTavern instance.",
-    "manualPair": "Pair manually via IP",
+    "manualDescription": "Enter your SillyTavern HTTPS URL and, if required, your account credentials.",
+    "manualPair": "Pair manually",
     "manualTitle": "Pair manually",
-    "noInstanceFound": "No instance found. Pair manually via IP.",
+    "noInstanceFound": "No instance found. Enter your server URL to pair manually.",
     "noLocalIp": "No local IP address - are you connected to Wi-Fi?",
     "notReachable": "No SillyTavern instance reachable at this address.",
     "password": "Password (optional)",
@@ -389,7 +390,7 @@
     "scanning": "Scanning network…",
     "scanningButton": "Scanning…",
     "tagline": "Your characters, on the go.",
-    "username": "Username (optional, for Basic Auth)"
+    "username": "SillyTavern username (optional)"
   },
   "personas": {
     "changePicture": "Change picture",

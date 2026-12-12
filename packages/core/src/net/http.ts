@@ -13,6 +13,7 @@ export interface FetchInitLike {
    */
   body?: string | object;
   signal?: AbortSignal;
+  redirect?: 'follow' | 'error' | 'manual';
 }
 
 export interface FetchResponseLike {
