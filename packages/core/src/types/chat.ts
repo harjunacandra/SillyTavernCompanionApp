@@ -22,6 +22,15 @@ export interface StChatHeader {
   [key: string]: unknown;
 }
 
+export interface StMessageMedia {
+  url: string;
+  type: string;
+  title?: string;
+  source?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface StMessageExtra {
   api?: string;
   model?: string;
@@ -29,6 +38,9 @@ export interface StMessageExtra {
   reasoning_signature?: string;
   /** Attached image (data URL or server path) for multimodal/vision chat-completion. */
   image?: string;
+  media?: StMessageMedia[];
+  media_display?: string;
+  media_index?: number;
   [key: string]: unknown;
 }
 

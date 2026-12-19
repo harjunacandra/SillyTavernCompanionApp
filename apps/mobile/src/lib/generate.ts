@@ -597,3 +597,40 @@ async function* streamHorde(
   yield { text: final.text, reasoning: '' };
   return { text: final.text, reasoning: '' };
 }
+
+export async function generateImagePrompt(
+  client: StClient,
+  engine: EngineConfig,
+  character: StCharacter,
+  messages: StChatMessage[],
+  prompt: string,
+  opts: GenerateOptions & { quietImage?: string },
+): Promise<string> {
+  if (engine.mode !== 'cc') throw new Error('quietBackend');
+  const request = await buildChatCompletionGenerateRequest({
+    character,
+    power: engine.power,
+    oai: engine.oai,
+    identity: engine.identity,
+    history: historyFromMessages(
+      resolveGreetingMacros(messages, character, engine.power, engine.identity),
+      character.name,
+    ),
+    maxContext: engine.maxContext,
+    maxTokens: engine.maxTokens,
+    countTokens: tokenCounterFor(client, engine),
+    stream: false,
+    type: 'quiet',
+    quietPrompt: prompt,
+    quietImage: opts.quietImage,
+    chatMetadata: opts.chatMetadata,
+    lorebook: opts.lorebook,
+    authorsNote: opts.authorsNote,
+  });
+  const response = await client.post<{ choices?: { message?: { content?: unknown } }[] }>(
+    request.url, request.body, { signal: opts.signal },
+  );
+  const content = response.data?.choices?.[0]?.message?.content;
+  if (!response.ok || typeof content !== 'string' || !content.trim()) throw new Error('quietFailed');
+  return content.trim();
+}

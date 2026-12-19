@@ -28,6 +28,11 @@ import {
   emptyTimedState,
   estimateTokens,
   getChat,
+  getSettings,
+  readImageSettings,
+  parseImagine,
+  type ImagineOptions,
+  type ImageSettings,
   getCharacter,
   historyFromMessages,
   isExternalMediaAllowed,
@@ -47,7 +52,7 @@ import { useLorebook } from '@/hooks/useLorebook';
 import { useConnectionProfiles } from '@/hooks/useConnectionProfiles';
 import { useProfiles } from '@/stores/profilesStore';
 import { usePrefs } from '@/stores/prefsStore';
-import { streamGeneration, GenerationUserError } from '@/lib/generate';
+import { generateImagePrompt, streamGeneration, GenerationUserError } from '@/lib/generate';
 import { streamingSession } from '@/lib/streamingSession';
 import { streamDebug } from '@/lib/streamDebug';
 import { syncPersonaToPc } from '@/lib/sync';
@@ -56,6 +61,10 @@ import { clearChatDraft, readChatDraft, writeChatDraft } from '@/lib/persist';
 import { chunkForSpeech, plainForSpeech } from '@/lib/tts';
 import { showTtsNotification, hideTtsNotification } from '@/lib/ttsNotification';
 import { startGenerationService, stopGenerationService } from '../../../modules/generation-service';
+import { avatarBase64, generateChatImage, imageDefaults, processImagePrompt, type ImageOptions } from '@/lib/imageGeneration';
+import { parseStSettings } from '@/lib/settings';
+import { ImageGenerationSheet } from '@/components/ImageGenerationSheet';
+import { MessageMedia } from '@/components/MessageMedia';
 import { RichText } from '@/components/RichText';
 import { ReadAloudBar } from '@/components/ReadAloudBar';
 import { StreamingBubbleContent, ReasoningBlock } from '@/components/StreamingText';
@@ -70,6 +79,8 @@ import { colors, fonts } from '@/theme/tokens';
 import { haptics } from '@/theme/haptics';
 import { useReducedMotion } from '@/theme/motion';
 import { useBottomInset } from '@/theme/insets';
+
+const IMAGE_PROMPT_IDS = { scene: 2, last: 4, face: 5, you: 0, me: 1, background: 7 } as const;
 
 type GenMode = 'new' | 'regenerate' | 'swipe' | 'continue';
 
@@ -116,6 +127,7 @@ export default function ChatScreen() {
   const kbVisible = useKeyboardState((s) => s.isVisible);
   const bottomInset = useBottomInset(16);
   const listRef = useRef<FlashListRef<StChatMessage>>(null);
+  const scrollForImage = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const abortedByUserRef = useRef(false);
   // World-Info timed-effect state (sticky/cooldown), loaded from / persisted to chat_metadata.
@@ -141,6 +153,14 @@ export default function ChatScreen() {
   const [streaming, setStreaming] = useState(false);
   const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
   const [menuIndex, setMenuIndex] = useState<number | null>(null);
+  const imageJob = useRef<AbortController | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageSheet, setImageSheet] = useState<{ settings: ImageSettings; preset: ImageOptions } | null>(null);
+  const [imageCommandError, setImageCommandError] = useState<string | null>(null);
+  const [imageQueued, setImageQueued] = useState<{ settings: ImageSettings; options: ImageOptions } | null>(null);
+  const [imageComplete, setImageComplete] = useState(false);
+  const [imageResult, setImageResult] = useState<StChatMessage | null>(null);
+  useEffect(() => () => imageJob.current?.abort(), [client, avatarUrl, fileName]);
   const [plusMenu, setPlusMenu] = useState(false);
   const [sheet, setSheet] = useState<'persona' | 'note' | 'quick' | 'lore' | null>(null);
   const [disabledLore, setDisabledLore] = useState<Set<string>>(new Set());
@@ -316,6 +336,7 @@ export default function ChatScreen() {
 
   const openMenu = useCallback((index: number) => setMenuIndex(index), []);
 
+  const pendingSave = useRef<{ chatKey: string; promise: ReturnType<typeof saveChat> } | null>(null);
   const persist = useCallback(
     async (msgs: StChatMessage[], force = false) => {
       if (!client || !header) return;
@@ -328,22 +349,140 @@ export default function ChatScreen() {
         : header;
       // Write a local crash-draft first; clear it only once the server confirms the save.
       writeChatDraft(avatarUrl, fileName, hdr, msgs, Date.now());
-      const res = await saveChat(client, { avatarUrl, fileName, chat: { header: hdr, messages: msgs }, force });
+      const chatKey = JSON.stringify([client.baseUrl, avatarUrl, fileName]);
+      const previous = pendingSave.current;
+      const save = () => saveChat(client, { avatarUrl, fileName, chat: { header: hdr, messages: msgs }, force });
+      const promise = previous?.chatKey === chatKey ? previous.promise.then(save, save) : save();
+      pendingSave.current = { chatKey, promise };
+      const res = await promise;
       if (res.conflict) {
         Alert.alert(t('chat.conflictTitle'), t('chat.conflictMessage'), [
           { text: t('common.cancel'), style: 'cancel' },
           { text: t('common.overwrite'), style: 'destructive', onPress: () => void persist(msgs, true) },
         ]);
       } else if (res.ok) {
-        clearChatDraft(avatarUrl, fileName);
+        if (pendingSave.current?.promise === promise) clearChatDraft(avatarUrl, fileName);
         // Keep the chat lists fresh: a save may have just created this chat file or
         // changed the newest-message ordering the chats tab sorts by.
         void queryClient.invalidateQueries({ queryKey: ['charchats'] });
         void queryClient.invalidateQueries({ queryKey: ['characters'] });
       }
+      return res.ok;
     },
     [client, header, avatarUrl, fileName, lorebook, queryClient, t],
   );
+
+  async function openImageGeneration(preset?: ImagineOptions) {
+    setPlusMenu(false);
+    if (!client) return;
+    try {
+      const settings = readImageSettings(parseStSettings(await getSettings(client)) ?? {});
+      if (!settings) {
+        Alert.alert(t('imageGeneration.title'), t('imageGeneration.notConfigured'));
+        return;
+      }
+      setImageSheet({ settings, preset: imageDefaults(settings, preset) });
+    } catch {
+      Alert.alert(t('imageGeneration.title'), t('imageGeneration.failed'));
+    }
+  }
+
+  const startImageGeneration = useCallback(async (imageSettings: ImageSettings, options: ImageOptions) => {
+    if (!client || !character || imageJob.current || imageResult) return;
+    const job = new AbortController();
+    imageJob.current = job;
+    setImageBusy(true);
+    setImageComplete(false);
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      job.abort();
+    }, 5 * 60_000);
+    try {
+      let prompt = options.prompt;
+      const minimal = options.processing ? options.processing === 'minimal' : imageSettings.minimal_prompt_processing;
+      const extend = options.extend === true;
+      const multimodal = options.multimodal ?? imageSettings.multimodal_captioning;
+      let quietImage: string | undefined;
+      if (options.mode === 'raw_last') {
+        const last = [...messages].reverse().find((message) => !message.is_system);
+        if (!prompt && last) {
+          const lastText = processImagePrompt(currentSwipeText(last), minimal);
+          const scenario = processImagePrompt(character.scenario ?? '', minimal);
+          const description = processImagePrompt(character.description ?? '', minimal);
+          prompt = [lastText && '((' + lastText + '))', scenario && '(' + scenario + ':0.7)',
+            description && '(' + description + ':0.5)'].filter(Boolean).join(', ');
+        }
+      } else if (options.mode !== 'free' || extend) {
+        let promptId = options.mode === 'free' ? 11 : IMAGE_PROMPT_IDS[options.mode];
+        if (multimodal && (options.mode === 'me' || options.mode === 'you' || options.mode === 'face')) {
+          promptId = options.mode === 'me' ? 9 : options.mode === 'face' ? 10 : 8;
+          const path = options.mode === 'me'
+            ? activePersonaAvatar ? '/User%20Avatars/' + encodeURIComponent(activePersonaAvatar) : undefined
+            : '/characters/' + encodeURIComponent(avatarUrl);
+          quietImage = 'data:image/png;base64,' + await avatarBase64(client, path, job.signal);
+        }
+        const instruction = imageSettings.prompts[promptId];
+        if (!instruction || !engine || engine.mode !== 'cc') {
+          Alert.alert(t('imageGeneration.title'), t('imageGeneration.quietUnavailable'));
+          return;
+        }
+        prompt = await generateImagePrompt(
+          client, engine, character, messages, instruction.replaceAll('{0}', () => prompt),
+          {
+            signal: job.signal, quietImage,
+            chatMetadata: header?.chat_metadata as { system_prompt?: string; scenario?: string; mes_example?: string } | undefined,
+            lorebook: buildEffectiveLorebook(), ...withAuthorsNote(authorsNoteFor(messages)),
+          },
+        );
+        prompt = processImagePrompt(prompt, minimal);
+      }
+      if (!prompt.trim()) {
+        Alert.alert(t('imageGeneration.title'), t('imageGeneration.missingPrompt'));
+        return;
+      }
+      const path = await generateChatImage(client, imageSettings, options, prompt,
+        { name: character.name, avatar: avatarUrl }, activePersonaAvatar ?? undefined, job.signal);
+      if (job.signal.aborted) return;
+      if (options.quiet) {
+        setImageComplete(true);
+      } else {
+        setImageResult({
+          ...makeAssistantMessage(character.name, prompt),
+          is_system: true,
+          extra: { media: [{ url: path, type: 'image', title: prompt, source: 'generated',
+            width: options.width, height: options.height }], media_display: 'gallery', media_index: 0 },
+        });
+      }
+    } catch {
+      if (!job.signal.aborted || timedOut) {
+        Alert.alert(t('imageGeneration.title'), t(timedOut ? 'imageGeneration.timedOut' : 'imageGeneration.failed'));
+      }
+    } finally {
+      clearTimeout(deadline);
+      if (imageJob.current === job) {
+        imageJob.current = null;
+        setImageBusy(false);
+      }
+    }
+  }, [activePersonaAvatar, authorsNoteFor, avatarUrl, buildEffectiveLorebook, character, client, engine, header, imageResult, messages, t]);
+
+  useEffect(() => {
+    if (!imageQueued || imageBusy || imageResult || imageJob.current) return;
+    setImageQueued(null);
+    void startImageGeneration(imageQueued.settings, imageQueued.options);
+  }, [imageBusy, imageQueued, imageResult, startImageGeneration]);
+
+  useEffect(() => {
+    if (!imageResult || streaming || !header) return;
+    const next = [...messages, imageResult];
+    setImageResult(null);
+    scrollForImage.current = true;
+    setMessages(next);
+    void persist(next).then((saved) => {
+      if (!saved) Alert.alert(t('imageGeneration.title'), t('imageGeneration.saveFailed'));
+    }).catch(() => Alert.alert(t('imageGeneration.title'), t('imageGeneration.saveFailed')));
+  }, [header, imageResult, messages, persist, streaming, t]);
 
   // `fullMsgs` is the complete on-screen array at generation start (context + placeholder).
   // Finalize/persist are computed from it directly - NEVER from a setMessages-updater closure:
@@ -451,8 +590,24 @@ export default function ChatScreen() {
     [client, engine, character, persist, scrollToEnd, buildEffectiveLorebook, authorsNoteFor, header, smoothStreaming, reducedMotion, refreshEngine, t],
   );
 
-  const send = useCallback(async () => {
+  const send = async () => {
     const text = input.trim();
+    const command = parseImagine(text);
+    if (command) {
+      if ('error' in command) {
+        setImageCommandError(t('imageGeneration.' + command.error, { option: command.option }));
+        return;
+      }
+      if (imageQueued) {
+        setImageCommandError(t('imageGeneration.queueFull'));
+        return;
+      }
+      setInput('');
+      setImageCommandError(null);
+      Keyboard.dismiss();
+      await openImageGeneration(command.options);
+      return;
+    }
     if ((!text && !pendingImage) || streaming || !character || !engine) return;
     setInput('');
     const img = pendingImage;
@@ -465,7 +620,7 @@ export default function ChatScreen() {
     setMessages(full);
     scrollToEnd();
     await runGeneration(full, base, base.length, 'new');
-  }, [input, pendingImage, streaming, character, engine, messages, runGeneration, scrollToEnd]);
+  };
 
   const pickImage = useCallback(async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -866,6 +1021,11 @@ export default function ChatScreen() {
         // MVCP anchors the reading position while content changes; the app does all
         // bottom-pinning itself (see the streamingSession subscription above).
         maintainVisibleContentPosition={MVCP}
+        onContentSizeChange={() => {
+          if (!scrollForImage.current) return;
+          scrollForImage.current = false;
+          scrollToEnd();
+        }}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         onScrollBeginDrag={() => {
@@ -904,6 +1064,27 @@ export default function ChatScreen() {
           );
         }}
       />
+
+      {imageCommandError && (
+        <View className="px-4 py-1" accessibilityLiveRegion="polite">
+          <AppText color="danger">{imageCommandError}</AppText>
+        </View>
+      )}
+      {imageComplete && !imageBusy && (
+        <View className="flex-row items-center justify-center gap-2" accessibilityLiveRegion="polite">
+          <AppText>{t('imageGeneration.savedQuietly')}</AppText>
+          <Button label={t('common.close')} fullWidth={false} variant="ghost" onPress={() => setImageComplete(false)} />
+        </View>
+      )}
+      {imageBusy && (
+        <View className="flex-row items-center justify-center gap-2">
+          <ActivityIndicator color={colors.textMuted} />
+          <AppText>{t(imageQueued ? 'imageGeneration.generatingQueued' : 'imageGeneration.generating')}</AppText>
+          <Button label={t('common.cancel')} fullWidth={false} variant="ghost" onPress={() => {
+            imageJob.current?.abort();
+          }} />
+        </View>
+      )}
 
       {showSwipeBar && (
         <View className="flex-row items-center justify-center gap-2 pb-1 pt-0.5">
@@ -945,7 +1126,10 @@ export default function ChatScreen() {
         />
         <TextInput
           value={input}
-          onChangeText={setInput}
+          onChangeText={(value) => {
+            setInput(value);
+            setImageCommandError(null);
+          }}
           onFocus={() =>
             setTimeout(() => {
               if (followStreamRef.current) scrollToEnd();
@@ -983,6 +1167,15 @@ export default function ChatScreen() {
         )}
       </View>
 
+      {imageSheet && (
+        <ImageGenerationSheet preset={imageSheet.preset} onClose={() => setImageSheet(null)}
+          onGenerate={(options) => {
+            const { settings } = imageSheet;
+            setImageSheet(null);
+            if (imageJob.current || imageResult) setImageQueued({ settings, options });
+            else void startImageGeneration(settings, options);
+          }} />
+      )}
       <Sheet visible={plusMenu} onClose={() => setPlusMenu(false)}>
         {canContinue && (
           <SheetActionRow
@@ -1004,6 +1197,9 @@ export default function ChatScreen() {
             }}
           />
         ) : null}
+        {!imageQueued && (
+          <SheetActionRow icon="attach" label={t('imageGeneration.title')} onPress={() => void openImageGeneration()} />
+        )}
         <SheetActionRow
           icon="impersonate"
           label={t('chat.impersonate')}
@@ -1242,22 +1438,19 @@ const Bubble = memo(function Bubble({
   const reasoning = message.extra?.reasoning;
   const time = shortTime(message.gen_finished || message.send_date);
 
-  const image = message.extra?.image;
   const bubble = (
     <Pressable
       onLongPress={() => onLongPress?.(index)}
       delayLongPress={350}
       className={`rounded-3xl px-4 py-2.5 ${isUser ? 'bg-user-bubble' : 'bg-char-bubble'} ${isHidden ? 'opacity-50' : ''}`}
     >
-      {image ? (
-        <Image source={{ uri: image }} style={{ width: 200, height: 200, borderRadius: 14, marginBottom: text ? 8 : 0 }} resizeMode="cover" />
-      ) : null}
       {plain ? (
         <StreamingBubbleContent />
       ) : (
         <>
           {!isUser && reasoning ? <ReasoningBlock text={reasoning} /> : null}
           <RichText text={text || ' '} externalMedia={externalMedia} />
+          <MessageMedia extra={message.extra} />
         </>
       )}
     </Pressable>

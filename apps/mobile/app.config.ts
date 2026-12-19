@@ -26,7 +26,7 @@ const config: ExpoConfig = {
   name: 'SillyTavern Companion Private',
   slug: 'sillytavern-companion',
   scheme: 'stcompanion',
-  version: '0.17.4',
+  version: '0.17.5',
   orientation: 'portrait',
   userInterfaceStyle: 'dark',
   // New Architecture is the default (and only) arch on SDK 56 / RN 0.85, so an explicit
@@ -46,7 +46,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'de.tiretask.stcompanion.privateclient',
-    versionCode: 22,
+    versionCode: 23,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       monochromeImage: './assets/adaptive-icon-monochrome.png',

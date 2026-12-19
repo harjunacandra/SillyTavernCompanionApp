@@ -190,6 +190,12 @@ export class StClient {
     return this.toResponse<T>(res);
   }
 
+  /** Credentials for assets served by this SillyTavern instance. */
+  async assetHeaders(): Promise<Record<string, string>> {
+    await this.ensureSession();
+    return this.baseHeaders();
+  }
+
   private baseHeaders(): Record<string, string> {
     const headers: Record<string, string> = {};
     const cookie = this.cookies.header;

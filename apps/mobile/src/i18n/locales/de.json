@@ -82,6 +82,7 @@
     "searchPlaceholder": "Suchen… ({{count}} Charaktere)"
   },
   "chat": {
+    "openMessageImage": "Bild {{number}} öffnen",
     "asPersona": "als {{name}}",
     "attachImage": "Bild anhängen",
     "backendWarning": "KI-Backend nicht verbunden - tippen zum Prüfen.",
@@ -509,5 +510,37 @@
     "characters": "Charaktere",
     "chats": "Chats",
     "settings": "Einstellungen"
+  },
+  "imageGeneration": {
+    "title": "Bild erzeugen",
+    "mode": "Modus",
+    "prompt": "Prompt",
+    "width": "Breite",
+    "height": "Höhe",
+    "seed": "Seed (−1 für Zufall)",
+    "generate": "Erzeugen",
+    "generating": "Bild wird erzeugt …",
+    "notConfigured": "Richte zuerst die ComfyUI-Bilderzeugung in SillyTavern ein.",
+    "quietUnavailable": "Dieser Modus benötigt ein eingerichtetes Chat-Completion-Backend und eine Bild-Prompt-Vorlage.",
+    "missingPrompt": "Gib einen Prompt ein oder füge eine Chatnachricht hinzu.",
+    "failed": "Das Bild konnte nicht erzeugt werden.",
+    "timedOut": "Die Bilderzeugung hat nach fünf Minuten das Zeitlimit erreicht.",
+    "saveFailed": "Das Bild wurde erzeugt, aber der Chat konnte nicht gespeichert werden.",
+    "unknownOption": "Unbekannte Bildoption {{option}}",
+    "invalidOption": "Ungültiger Wert für {{option}}",
+    "unclosedQuote": "Schließe das Anführungszeichen im Bildbefehl.",
+    "queueFull": "Ein Bild ist bereits in der Warteschlange.",
+    "generatingQueued": "Bild wird erzeugt … Ein Bild wartet.",
+    "savedQuietly": "Bild ohne Chatnachricht gespeichert.",
+    "modes": {
+      "scene": "Szene",
+      "last": "Letzte Nachricht",
+      "raw_last": "Letzte Nachricht unverändert",
+      "free": "Freier Prompt",
+      "face": "Gesicht",
+      "you": "Charakter",
+      "me": "Deine Persona",
+      "background": "Hintergrund"
+    }
   }
 }

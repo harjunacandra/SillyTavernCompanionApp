@@ -107,3 +107,10 @@ export { iterateSseStream } from './streaming/stream';
 export type { GenerateStreamRequest, StreamToken, StreamTransport } from './streaming/stream';
 export { SmoothPacer, smoothDelayMs, SMOOTH_SPEED_DEFAULT } from './streaming/smooth';
 export type { PacerTick, SmoothPacerOptions } from './streaming/smooth';
+
+export {
+  comfyWorkflows, comfyWorkflow, comfyGenerate, uploadImage, readImageSettings, substituteComfyWorkflow,
+} from './connection/imageGeneration';
+export type { ImageSettings } from './connection/imageGeneration';
+export { IMAGE_MODES, parseImagine } from './chat/imagine';
+export type { ImageMode, ImagineOptions } from './chat/imagine';

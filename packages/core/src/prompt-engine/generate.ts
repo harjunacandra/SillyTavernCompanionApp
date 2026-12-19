@@ -481,6 +481,8 @@ export interface ChatCompletionGenerateParams {
   /** Author's Note injected in-chat at a depth. */
   authorsNote?: DepthInjection;
   type?: ChatCompletionGenerateType;
+  quietPrompt?: string;
+  quietImage?: string;
   /**
    * Async tokenizer (text -> token ids), e.g. POST /api/tokenizers/openai/encode. Enables
    * logit_bias from the selected oai bias preset (desktop resolves it via
@@ -556,7 +558,7 @@ export async function buildChatCompletionGenerateRequest(
   // "Start reply with" bias (script.js getBiasStrings 5735-5767): empty on continue/impersonate,
   // otherwise the explicit override or power_user.user_prompt_bias. Substituted in buildMessages.
   const promptBias =
-    type === 'continue' || type === 'impersonate'
+    type === 'continue' || type === 'impersonate' || type === 'quiet'
       ? ''
       : (params.promptBias ?? String(params.power.user_prompt_bias ?? ''));
 
@@ -572,6 +574,7 @@ export async function buildChatCompletionGenerateRequest(
     ...(worldInfoAfter ? { worldInfoAfter } : {}),
     ...(depthInjections.length ? { depthInjections } : {}),
     type,
+    ...(params.quietPrompt ? { quietPrompt: params.quietPrompt, quietImage: params.quietImage } : {}),
     ...(promptBias ? { bias: promptBias } : {}),
   });
 

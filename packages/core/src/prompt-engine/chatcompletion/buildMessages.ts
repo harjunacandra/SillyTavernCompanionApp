@@ -31,6 +31,8 @@ export interface BuildMessagesInput {
   maxTokens: number;
   countTokens: TokenCounter;
   type?: 'normal' | 'continue' | 'regenerate' | 'swipe' | 'quiet' | 'impersonate';
+  quietPrompt?: string;
+  quietImage?: string;
   /**
    * "Start reply with" bias (script.js getBiasStrings: textarea {{}} bias, a recent message's
    * extra.bias, or power_user.user_prompt_bias). Rendered as the trailing assistant entry after
@@ -179,7 +181,8 @@ export async function buildChatCompletionMessages(input: BuildMessagesInput): Pr
 
   // Budget the chat history (newest-first) with whatever remains after the system prompts.
   const budget = (input.maxContext || 8192) - (input.maxTokens || 512);
-  let used = 0;
+  const quietPrompt = input.quietPrompt ? subst(input.quietPrompt) : '';
+  let used = quietPrompt ? await countTokens(quietPrompt) : 0;
   for (const m of [...pre, ...post]) used += await countTokens(typeof m.content === 'string' ? m.content : '');
 
   const namesBehavior = oai.names_behavior ?? 0;
@@ -256,6 +259,15 @@ export async function buildChatCompletionMessages(input: BuildMessagesInput): Pr
   const bias = input.bias ? subst(input.bias) : '';
   if (bias.trim().length > 0) {
     messages.push({ role: 'assistant', content: bias });
+  }
+
+  if (quietPrompt && input.quietImage) {
+    messages.push({ role: 'user', content: [
+      { type: 'text', text: quietPrompt },
+      { type: 'image_url', image_url: { url: input.quietImage } },
+    ] });
+  } else if (quietPrompt) {
+    messages.push({ role: 'system', content: quietPrompt });
   }
 
   if (continueMessage) {
